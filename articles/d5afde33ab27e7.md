@@ -1,5 +1,5 @@
 ---
-title: "【KaniVolcanoEngine】自作ゲームエンジンにSkeletal Animationを組み込む"
+title: "自作ゲームエンジンにSkeletal Animationを組み込む [KaniVolcanoEngine]"
 emoji: "🦴"
 type: "tech" # tech: 技術記事 / idea: アイデア
 topics: [Rust, Vulkan, glTF, gamedev, animation]

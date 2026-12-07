@@ -408,6 +408,203 @@ vec4 skinnedPosition =
 
 このように、複数のモデルインスタンスのSkinning行列を共通のSSBOで管理し、描画時にPush Constantsで参照する範囲を指定することで、それぞれのモデルに対応する頂点変形を行っています。
 
+# 使用方法
+以下のようにモデルをロードします。
+```rust
+app.load_gltf_model(
+    "animation_model",
+    "assets/models/box_animated.glb",
+    true,
+)?;
+
+app.load_gltf_model(
+    "skeletal_model",
+    "assets/models/cesium_man.glb",
+    true,
+)?;
+
+app.load_gltf_model(
+    "fox",
+    "assets/models/fox.glb",
+    true,
+)?;
+app.load_gltf_model(
+    "robot",
+    "assets/models/robot.glb",
+    true
+)?;
+```
+
+`AnimationScene`を作成して、ロードしたモデルからオブジェクトを作成します。
+`spawn_gltf_model()`では、nodeごとにEntityを作成し、`NodeTransformComponent`などを付与します。rootのEntityには`GltfModelRootComponent`を付与します。`SkeletalAnimationSystem`でこれらのComponentを用いて計算することで、描画結果にアニメーションが反映されます。
+
+プレイヤーは`KeyCode:Digit1`、`KeyCode::Digit2`、`KeyCode::Digit3`を押し込むことで、それぞれのモデルのアニメーションを再生することが出来ます。この例では、`animations`で定義された一番上のアニメーションを再生します。
+```rust
+use kani_volcano_engine::prelude::*;
+use anyhow::Result;
+use cgmath::vec3;
+use winit::keyboard::KeyCode;
+use crate::{ChangeSceneCommand};
+
+pub struct AnimationScene{
+    scene_id: SceneId,
+}
+
+impl Scene for AnimationScene{
+    fn name(&self) -> String{
+        "AnimationScene".to_string()
+    }
+
+    fn on_enter(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
+        self.scene_id=context.scene_id();
+        self.create_camera(context)?;
+        self.add_update_systems(context);
+        self.create_models(context)?;
+        Ok(())
+    }
+
+    fn update(&mut self, _context: &mut UpdateContext<'_>) -> Result<()>{
+        Ok(())
+    }
+
+    fn on_exit(&mut self, _context: &mut SceneContext<'_>) -> Result<()>{
+        Ok(())
+    }
+}
+
+impl AnimationScene{
+    fn create_camera(&mut self, context: &mut SceneContext<'_>) -> Result<()> {
+        // 省略
+        Ok(())
+    }
+    fn create_models(&mut self, context: &mut SceneContext<'_>) -> Result<()>{
+        // skin情報を持たないgltfモデルの生成
+        let node_model=context.spawn_gltf_model(
+            "animation_model", // モデルの指定
+            Transform{
+                position: vec3(0.0,-2.0,0.0),
+                ..Default::default()
+            },
+            None, // Materialの上書き
+        )?;
+
+        // skin情報を持つgltfモデルの生成
+        let skeletal_model0=context.spawn_gltf_model(
+            "skeletal_model",
+            Transform{
+                position: vec3(0.0,1.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
+                ..Default::default()
+            },
+            None
+        )?;
+        let skeletal_model1=context.spawn_gltf_model(
+            "fox",
+            Transform{
+                position: vec3(0.0,3.0,0.0),
+                rotation: vec3(90.0,90.0,0.0),
+                scale: vec3(0.2,0.2,0.2),
+            },
+            None
+        )?;
+
+        let skeletal_model2=context.spawn_gltf_model(
+            "robot",
+            Transform { 
+                position: vec3(0.0, 5.0,0.0), 
+                rotation: vec3(90.0,90.0,0.0),
+                scale: vec3(1.0, 1.0,1.0)
+            },
+            None
+        )?;
+
+        anyhow::ensure!(count > 0, "Model 'fox' has no animations");
+        self.bind_commands(context, node_model, skeletal_model0, skeletal_model1, skeletal_model2);
+        println!("Space: node animation; Left: skeletal model (y=1); Right: skeletal model (y=2)");
+
+        Ok(())
+    }
+
+    fn add_update_systems(&mut self, context: &mut SceneContext<'_>){
+        context.add_update_system("camera", CameraSystem);
+        context.add_fixed_update_system("animation", AnimationSystem::default());
+    }
+
+    fn bind_commands(
+        &mut self,
+        context: &mut SceneContext<'_>, 
+        node_anim: EntityId,
+        skeletal0: EntityId,
+        skeletal1: EntityId,
+        skeletal2: EntityId,
+    ){
+        context.bind_input_command(
+            KeyCode::Digit0,
+            InputTrigger::Pressed,
+            ChangeSceneCommand{
+                next_scene: "Basic3dScene".to_string(),
+            },
+        );
+
+        context.bind_input_command(
+            KeyCode::Space,
+            InputTrigger::Pressed,
+            StartAnimation { entity: node_anim },
+        );
+
+        context.bind_input_command(
+            KeyCode::Digit1,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal0}
+        );
+        context.bind_input_command(
+            KeyCode::Digit2,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal1}
+        );
+        context.bind_input_command(
+            KeyCode::Digit3,
+            InputTrigger::Pressed,
+            StartSkeletalAnimation{ entity: skeletal2}
+        )
+    }
+}
+
+impl Default for AnimationScene{
+    fn default() -> Self{
+        Self { scene_id: SceneId(0)}
+    }
+}
+struct StartAnimation{
+    entity: EntityId
+}
+
+impl Command for StartAnimation{
+    fn id(&self) -> String{
+        format!("start animation {:?}", self.entity)
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        context.play_animation(self.entity, 0)
+    }
+}
+
+
+struct StartSkeletalAnimation{
+    entity: EntityId
+}
+
+impl Command for StartSkeletalAnimation{
+    fn id(&self) -> String{
+        format!("start skeletal animation {:?}", self.entity)
+    }
+
+    fn execute(&self, context: &mut CommandContext<'_>) -> Result<()>{
+        context.play_animation(self.entity, 0)
+    }
+}
+```
+
 # まとめ
 自作ゲームエンジンKaniVolcanoEngineに実装したSkeletal Animationについて紹介しました。
 
